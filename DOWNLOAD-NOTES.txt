@@ -1,0 +1,53 @@
+CultureFitsKe - downloadable source
+===================================
+
+WHAT'S INSIDE
+- src/            app code: pages, components, server logic, tests
+- public/         favicon and robots.txt
+- drizzle/        database schema and the six SQL migrations
+- supabase/       backend config
+- bun.lock        exact dependency versions
+- README.md       how to run the app
+- roadmap.md      what is finished and what is still open
+- AGENTS.md       architecture rules for this project
+- src/assets/images/   the 6 pictures (shop logo, 4 jerseys, stadium)
+
+NOT INCLUDED (on purpose)
+- node_modules    reinstall with: bun install
+- .env            contains your live backend keys - never share this file
+- dist / build output, .git history, editor junk
+- Live customer accounts, orders and reviews (those live in your backend)
+
+TO RUN IT LOCALLY
+1. Install Bun (https://bun.sh), then:  bun install
+2. Create a .env file with your own backend values:
+     VITE_SUPABASE_URL=...
+     VITE_SUPABASE_PUBLISHABLE_KEY=...
+     SUPABASE_URL=...
+     SUPABASE_PUBLISHABLE_KEY=...
+     SUPABASE_PROJECT_ID=...
+3. Apply the database migrations in drizzle/migrations, in order:
+     0000_culturefits_store.sql
+     0001_restrict_signup_trigger_execution.sql
+     0002_tighten_public_reads.sql
+     0003_add_owner_managed_shop_logo.sql
+     0004_product_photo_uploads.sql
+     0005_owner_managed_item_types.sql
+4. Start it:  bun run dev
+5. Run the checks:  bunx vitest run
+
+WHAT YOU CAN DO IN THE APP NOW
+- Browse, filter, customise (name/number/font), cart, checkout and order history.
+- Owner dashboard: stock, delivery fee, order status, store settings.
+- Owner can add new items with photos and stock from Admin -> Products & Stock.
+- Owner can add, rename and remove item types and set their default prices
+  from Admin -> Item Types.
+- Owner can replace the shop logo from Admin -> Settings.
+
+STILL TO SET UP (see roadmap.md)
+- Cloudinary product photo uploads (cloud name qh5ell3k recorded, connection not created).
+  Product photos are stored in the app's own storage for now.
+- Owner/admin account assignment for your own email.
+- Phone-number sign-in (currently disabled in hosted auth settings).
+- Paybill, contact number and address for the store.
+- WhatsApp Business is not connected: order confirmations stay manual.

@@ -1,0 +1,96 @@
+create type public.app_role as enum ('customer','admin');
+create table public.profiles (id uuid primary key references auth.users(id) on delete cascade, name text not null default '', email text not null default '', phone text not null default '');
+grant select,update on public.profiles to authenticated; grant all on public.profiles to service_role;
+alter table public.profiles enable row level security;
+create policy profiles_read on public.profiles for select to authenticated using (id=(select auth.uid()));
+create policy profiles_edit on public.profiles for update to authenticated using (id=(select auth.uid())) with check (id=(select auth.uid()));
+create table public.user_roles (user_id uuid references auth.users(id) on delete cascade, role public.app_role not null default 'customer', primary key(user_id,role));
+grant select on public.user_roles to authenticated; grant all on public.user_roles to service_role;
+alter table public.user_roles enable row level security;
+create policy roles_read on public.user_roles for select to authenticated using (user_id=(select auth.uid()));
+create function public.has_role(_user_id uuid,_role public.app_role) returns boolean language sql stable security definer set search_path=public as $$ select exists(select 1 from public.user_roles where user_id=_user_id and role=_role) $$;
+revoke execute on function public.has_role(uuid,public.app_role) from public,anon; grant execute on function public.has_role(uuid,public.app_role) to authenticated,service_role;
+create function public.handle_store_signup() returns trigger language plpgsql security definer set search_path=public as $$ begin insert into public.profiles(id,name,email,phone) values(new.id,coalesce(new.raw_user_meta_data->>'name',''),coalesce(new.email,''),coalesce(new.phone,'')); insert into public.user_roles(user_id,role) values(new.id,'customer'); return new; end $$;
+create trigger store_signup after insert on auth.users for each row execute function public.handle_store_signup();
+create table public.products (id uuid primary key default gen_random_uuid(), name text not null, team text not null default '', kit_type text, item_type text not null, price integer not null check(price>=0), photos text[] not null default '{}', customization_photo text, accent text not null default 'red', accent2 text not null default 'blue', active boolean not null default true, created_at timestamptz not null default now());
+grant select on public.products to anon; grant select,insert,update,delete on public.products to authenticated; grant all on public.products to service_role;
+alter table public.products enable row level security;
+create policy products_public on public.products for select to anon using(active);
+create policy products_read on public.products for select to authenticated using(active or (select public.has_role((select auth.uid()),'admin')));
+create policy products_add on public.products for insert to authenticated with check((select public.has_role((select auth.uid()),'admin')));
+create policy products_edit on public.products for update to authenticated using((select public.has_role((select auth.uid()),'admin'))) with check((select public.has_role((select auth.uid()),'admin')));
+create policy products_remove on public.products for delete to authenticated using((select public.has_role((select auth.uid()),'admin')));
+create table public.product_variants (id uuid primary key default gen_random_uuid(), product_id uuid not null references public.products(id), size text not null check(size in ('S','M','L','XL','2XL','3XL')), sleeve text not null default 'Short' check(sleeve in ('Short','Long')), stock integer not null default 0 check(stock>=0), low_stock_threshold integer not null default 2, unique(product_id,size,sleeve));
+grant select on public.product_variants to anon; grant select,insert,update,delete on public.product_variants to authenticated; grant all on public.product_variants to service_role;
+alter table public.product_variants enable row level security;
+create policy variants_public on public.product_variants for select to anon using(exists(select 1 from public.products where id=product_id and active));
+create policy variants_read on public.product_variants for select to authenticated using(exists(select 1 from public.products where id=product_id));
+create policy variants_add on public.product_variants for insert to authenticated with check((select public.has_role((select auth.uid()),'admin')));
+create policy variants_edit on public.product_variants for update to authenticated using((select public.has_role((select auth.uid()),'admin'))) with check((select public.has_role((select auth.uid()),'admin')));
+create policy variants_remove on public.product_variants for delete to authenticated using((select public.has_role((select auth.uid()),'admin')));
+create table public.settings (key text primary key,value text not null default '');
+grant select on public.settings to anon; grant select,insert,update on public.settings to authenticated; grant all on public.settings to service_role;
+alter table public.settings enable row level security;
+create policy settings_public on public.settings for select to anon,authenticated using(true);
+create policy settings_add on public.settings for insert to authenticated with check((select public.has_role((select auth.uid()),'admin')));
+create policy settings_edit on public.settings for update to authenticated using((select public.has_role((select auth.uid()),'admin'))) with check((select public.has_role((select auth.uid()),'admin')));
+insert into public.settings(key,value) values('customization_fee','300'),('paybill_number',''),('paybill_account_note','Use your order number as the account reference.'),('store_address',''),('store_map_link',''),('contact_whatsapp_number','');
+create table public.wishlist_items (user_id uuid not null,product_id uuid not null references public.products(id),created_at timestamptz not null default now(),primary key(user_id,product_id));
+grant select,insert,delete on public.wishlist_items to authenticated; grant all on public.wishlist_items to service_role;
+alter table public.wishlist_items enable row level security;
+create policy wishlist_read on public.wishlist_items for select to authenticated using(user_id=(select auth.uid()));
+create policy wishlist_add on public.wishlist_items for insert to authenticated with check(user_id=(select auth.uid()));
+create policy wishlist_remove on public.wishlist_items for delete to authenticated using(user_id=(select auth.uid()));
+create index wishlist_product_idx on public.wishlist_items(product_id);
+create table public.reviews (id uuid primary key default gen_random_uuid(),product_id uuid not null references public.products(id),user_id uuid not null,user_name text not null,rating integer not null check(rating between 1 and 5),comment text not null check(length(comment)<=2000),created_at timestamptz not null default now(),unique(product_id,user_id));
+grant select on public.reviews to anon; grant select,insert,delete on public.reviews to authenticated; grant all on public.reviews to service_role;
+alter table public.reviews enable row level security;
+create policy reviews_read on public.reviews for select to anon,authenticated using(true);
+create policy reviews_add on public.reviews for insert to authenticated with check(user_id=(select auth.uid()) and user_name=(select name from public.profiles where id=(select auth.uid())));
+create policy reviews_remove on public.reviews for delete to authenticated using((select public.has_role((select auth.uid()),'admin')));
+create index reviews_user_idx on public.reviews(user_id);
+create table public.orders (id uuid primary key default gen_random_uuid(),order_number text unique not null,user_id uuid not null,items jsonb not null,delivery_location text not null,delivery_notes text not null default '',contact_name text not null,contact_phone text not null,subtotal integer not null,delivery_fee integer check(delivery_fee>=0),payment_method text not null check(payment_method in ('mpesa','cash')),payment_status text not null default 'Unpaid',status text not null default 'Requested' check(status in ('Requested','Awaiting Confirmation','Confirmed','Processing','Out for Delivery','Delivered','Cancelled')),created_at timestamptz not null default now());
+grant select on public.orders to authenticated; grant all on public.orders to service_role;
+alter table public.orders enable row level security;
+create policy orders_read on public.orders for select to authenticated using(user_id=(select auth.uid()) or (select public.has_role((select auth.uid()),'admin')));
+create index orders_user_created_idx on public.orders(user_id,created_at desc);
+create sequence public.order_numbers start 1001;
+create function public.place_order(cart jsonb,location text,notes text,contact_name text,phone text,payment text) returns public.orders language plpgsql security definer set search_path=public as $$
+declare entry jsonb; p public.products; v public.product_variants; result public.orders; lines jsonb:='[]'; subtotal integer:=0; qty integer; fee integer; customized boolean; unit integer;
+begin
+if auth.uid() is null then raise exception 'Please log in to order.'; end if;
+if jsonb_typeof(cart)<>'array' or jsonb_array_length(cart)<1 or jsonb_array_length(cart)>50 then raise exception 'Invalid cart'; end if;
+if length(location)<3 or length(location)>500 or length(contact_name)<2 or length(phone)>20 or length(notes)>2000 or payment not in ('mpesa','cash') then raise exception 'Invalid delivery details'; end if;
+if (select count(*) from public.orders where user_id=auth.uid() and created_at>now()-interval '1 hour')>=10 then raise exception 'Please try ordering again later.'; end if;
+select value::integer into fee from public.settings where key='customization_fee';
+for entry in select value from jsonb_array_elements(cart) loop
+qty:=(entry->>'quantity')::integer;
+if qty<1 or qty>20 or length(coalesce(entry->>'custom_name',''))>12 or coalesce(entry->>'custom_number','')!~'^\d{0,2}$' then raise exception 'Invalid item'; end if;
+select * into p from public.products where id=(entry->>'product_id')::uuid and active;
+if not found then raise exception 'An item is no longer available'; end if;
+select * into v from public.product_variants where product_id=p.id and size=entry->>'size' and sleeve=entry->>'sleeve' for update;
+if not found or v.stock<qty then raise exception 'Not enough stock for %',p.name; end if;
+customized:=coalesce((entry->>'customized')::boolean,false);
+if customized and coalesce(entry->>'custom_font','Classic Block') not in ('Classic Block','Sport Italic','Varsity Serif','Stadium Bold','Streetwear','Athletic Condensed','Signature Script','Futuristic') then raise exception 'Invalid font'; end if;
+if customized and coalesce(entry->>'custom_name_position','above') not in ('above','below') then raise exception 'Invalid name position'; end if;
+unit:=p.price+case when customized then coalesce(fee,300) else 0 end;
+subtotal:=subtotal+unit*qty;
+update public.product_variants set stock=stock-qty where id=v.id;
+lines:=lines||jsonb_build_array(jsonb_build_object('product_id',p.id,'product_name',p.name,'photo',p.photos[1],'size',v.size,'sleeve',v.sleeve,'quantity',qty,'unit_price',unit,'custom_name',case when customized then entry->>'custom_name' else '' end,'custom_number',case when customized then entry->>'custom_number' else '' end,'custom_font',case when customized then entry->>'custom_font' else '' end,'custom_name_position',entry->>'custom_name_position'));
+end loop;
+insert into public.orders(order_number,user_id,items,delivery_location,delivery_notes,contact_name,contact_phone,subtotal,payment_method) values('ORD-'||nextval('public.order_numbers'),auth.uid(),lines,location,notes,contact_name,phone,subtotal,payment) returning * into result;
+return result;
+end $$;
+revoke execute on function public.place_order(jsonb,text,text,text,text,text) from public,anon; grant execute on function public.place_order(jsonb,text,text,text,text,text) to authenticated;
+create function public.manage_order(order_id uuid,new_status text default null,fee integer default null) returns void language plpgsql security definer set search_path=public as $$ begin
+if not public.has_role(auth.uid(),'admin') then raise exception 'Owner access required'; end if;
+if fee is not null then if fee<0 then raise exception 'Invalid delivery fee'; end if; update public.orders set delivery_fee=fee,status='Awaiting Confirmation' where id=order_id;
+elsif new_status is not null then update public.orders set status=new_status where id=order_id; end if;
+end $$;
+revoke execute on function public.manage_order(uuid,text,integer) from public,anon; grant execute on function public.manage_order(uuid,text,integer) to authenticated;
+insert into public.products(id,name,team,kit_type,item_type,price,photos) values
+('11111111-1111-4111-8111-111111111111','North London Home Kit','North London','Home','Player Version',1500,array['/__l5e/assets-v1/a21f0e4f-faac-43de-9dc5-502402333fc1/jersey-red.webp']),
+('22222222-2222-4222-8222-222222222222','West London Home Kit','West London','Home','Fan Version',1300,array['/__l5e/assets-v1/a0440bea-d370-4418-beff-afe6e8774971/jersey-blue.webp']),
+('33333333-3333-4333-8333-333333333333','Heritage Retro Jersey','','','Retro Jersey',2500,array['/__l5e/assets-v1/2c45803e-0670-466d-be78-e1b05f586fe6/jersey-retro.webp']),
+('44444444-4444-4444-8444-444444444444','Midnight Third Kit','Midnight','Third','Player Version',1500,array['/__l5e/assets-v1/6b632cca-4579-4ad8-8e1a-52ad6f851790/jersey-black.webp']);
+insert into public.product_variants(product_id,size,sleeve,stock) select p.id,s,'Short',case when p.id='33333333-3333-4333-8333-333333333333' then 2 else 8 end from public.products p cross join unnest(array['S','M','L','XL','2XL','3XL']) s;

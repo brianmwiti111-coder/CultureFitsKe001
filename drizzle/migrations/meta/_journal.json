@@ -1,0 +1,48 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1795856761902,
+      "tag": "0000_culturefits_store",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795857829025,
+      "tag": "0001_restrict_signup_trigger_execution",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795968902513,
+      "tag": "0002_tighten_public_reads",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796138999621,
+      "tag": "0003_add_owner_managed_shop_logo",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796175285216,
+      "tag": "0004_product_photo_uploads",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796175494689,
+      "tag": "0005_owner_managed_item_types",
+      "breakpoints": true
+    }
+  ]
+}
